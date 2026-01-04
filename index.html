@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Draw & Type: The Exchange Student</title>
+    <!-- Using cdnjs for maximum reliability with Cloudflare-protected sites -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tailwindcss/2.2.19/tailwind.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Quicksand:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+    <style>
+        body { font-family: 'Quicksand', 'Noto Sans SC', sans-serif; background-color: #f8fafc; color: #1e293b; margin: 0; }
+        .chinese-text { font-family: 'Noto Sans SC', sans-serif; }
+        .canvas-container { cursor: crosshair; touch-action: none; background-image: linear-gradient(to right, #f1f5f9 1px, transparent 1px), linear-gradient(to bottom, #f1f5f9 1px, transparent 1px); background-size: 20px 20px; }
+        @keyframes shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }
+        .animate-shake { animation: shake 0.2s cubic-bezier(.36,.07,.19,.97) both; }
+        .fade-in { animation: fadeIn 0.4s ease-out forwards; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .ghost-text { position: absolute; left: 1.5rem; top: 50%; transform: translateY(-50%); color: #e2e8f0; pointer-events: none; user-select: none; z-index: 0; font-size: 1.5rem; }
+    </style>
+<link rel="stylesheet" href="/index.css">
+</head>
+<body>
+    <div id="root"></div>
+
+    <script>
+        // Use React.createElement directly (aliased as 'h') to avoid Babel transpilation blocks
+        const h = React.createElement;
+        const { useState, useEffect, useRef } = React;
+
+        const LEVELS = [
+          { id: 1, story: "You wake up feeling great today.", drawPrompt: "Draw a SMILE on the stickman's face.", sentence: "我今天很高兴", pinyin: "Wǒ jīntiān hěn gāoxìng", english: "I am happy today." },
+          { id: 2, story: "You meet Wang Peng at a cafe.", drawPrompt: "Draw TWO CUPS of tea on the table.", sentence: "王朋喝了两杯茶", pinyin: "Wáng Péng hē le liǎng bēi chá", english: "Wang Peng drank two cups of tea." },
+          { id: 3, story: "Wang Peng's pocket starts vibrating.", drawPrompt: "Draw a MOBILE PHONE in his hand.", sentence: "他给我打了一个电话", pinyin: "Tā gěi wǒ dǎ le yí ge diànhuà", english: "He gave me a call." },
+          { id: 4, story: "You are in class. Look at the board.", drawPrompt: "Draw some CHINESE CHARACTERS on the board.", sentence: "你写字写得真好", pinyin: "Nǐ xiě zì xiě de zhēn hǎo", english: "You write characters really well." },
+          { id: 5, story: "There is a difficult word you don't know.", drawPrompt: "Trace the character for 'Understand' (懂).", sentence: "请你教我怎么写“懂”这个字", pinyin: "Qǐng nǐ jiāo wǒ zěnme xiě “dǒng” zhè ge zì", english: "Please teach me how to write the character “dǒng”." },
+          { id: 6, story: "Your younger sister is sitting on a bench.", drawPrompt: "Draw a BOOK and HEADPHONES.", sentence: "我妹妹喜欢一边看书一边听音乐", pinyin: "Wǒ mèimei xǐhuan yìbiān kàn shū, yìbiān tīng yīnyuè", english: "My younger sister loves listening to music while she reads." },
+          { id: 7, story: "You are entering the Science Building.", drawPrompt: "Draw a COMPUTER or LAB EQUIPMENT.", sentence: "我除了学中文以外，还学专业课", pinyin: "Wǒ chúle xué Zhōngwén yǐwài, hái xué zhuānyè kè", english: "Besides Chinese, I also take courses in my major." },
+          { id: 8, story: "Your shoes fall apart! New shoes!", drawPrompt: "Draw a pair of SHOES on the stickman.", sentence: "虽然这双鞋很便宜，可是大小不合适", pinyin: "Suīrán zhè shuāng xié hěn piányi, kěshì dàxiǎo bù héshì", english: "Although this pair of shoes is inexpensive, it’s not the right size." },
+          { id: 9, story: "You need to choose how to get home.", drawPrompt: "Draw a BUS or a SUBWAY TRAIN.", sentence: "我想坐公共汽车或者坐地铁", pinyin: "Wǒ xiǎng zuò gònggòng qìchē huòzhě zuò dìtiě", english: "I want to take the bus or the subway." },
+          { id: 10, story: "You are looking at a map.", drawPrompt: "Draw a LINE from the Bus to the Subway.", sentence: "你先坐一路汽车，坐三站下车，然后换地铁", pinyin: "Nǐ xiān zuò yī lù qìchē, zuò sān zhàn xià chē, ránhòu huàn dìtiě", english: "First take bus number one, get off after three stops, then change to the subway." }
+        ];
+
+        const SvgIcon = ({ name, size = 20 }) => {
+            const paths = {
+                pencil: [h('path', { d: "M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" }), h('path', { d: "m15 5 4 4" })],
+                eraser: [h('path', { d: "m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4l-5.7 5.7" }), h('path', { d: "m22 21-14 0" })],
+                check: [h('polyline', { points: "20 6 9 17 4 12" })],
+                trophy: [h('path', { d: "M6 9H4.5a2.5 2.5 0 0 1 0-5H6" }), h('path', { d: "M18 9h1.5a2.5 2.5 0 0 0 0-5H18" }), h('path', { d: "M18 2H6v7a6 6 0 0 0 12 0V2Z" })]
+            };
+            return h('svg', { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2.5", strokeLinecap: "round", strokeLinejoin: "round" }, paths[name]);
+        };
+
+        const DrawingCanvas = ({ onDone, currentLevel }) => {
+            const canvasRef = useRef(null);
+            const ctxRef = useRef(null);
+            const [isDrawing, setIsDrawing] = useState(false);
+            const [tool, setTool] = useState('pencil');
+
+            useEffect(() => {
+                const canvas = canvasRef.current;
+                canvas.width = canvas.parentElement.offsetWidth;
+                canvas.height = canvas.parentElement.offsetHeight;
+                const ctx = canvas.getContext('2d');
+                ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctxRef.current = ctx;
+                drawTemplate(ctx, canvas);
+            }, [currentLevel]);
+
+            const drawTemplate = (ctx, canvas) => {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 2; ctx.setLineDash([5, 5]);
+                ctx.beginPath(); ctx.arc(canvas.width/2, 100, 35, 0, Math.PI*2); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(canvas.width/2, 135); ctx.lineTo(canvas.width/2, 250); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(canvas.width/2-50, 180); ctx.lineTo(canvas.width/2+50, 180); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(canvas.width/2, 250); ctx.lineTo(canvas.width/2-35, 330);
+                ctx.moveTo(canvas.width/2, 250); ctx.lineTo(canvas.width/2+35, 330); ctx.stroke();
+                if (currentLevel === 4) {
+                    ctx.fillStyle='#f1f5f9'; ctx.font='bold 160px "Noto Sans SC"'; ctx.textAlign='center';
+                    ctx.fillText('懂', canvas.width/2, 280);
+                }
+                ctx.setLineDash([]); ctx.strokeStyle='#1e293b'; ctx.lineWidth=3;
+            };
+
+            const getPos = (e) => {
+                const rect = canvasRef.current.getBoundingClientRect();
+                const cx = e.touches ? e.touches[0].clientX : e.clientX;
+                const cy = e.touches ? e.touches[0].clientY : e.clientY;
+                return { x: cx-rect.left, y: cy-rect.top };
+            };
+
+            const start = (e) => { const {x,y} = getPos(e); ctxRef.current.beginPath(); ctxRef.current.moveTo(x,y); setIsDrawing(true); };
+            const draw = (e) => { if(!isDrawing) return; const {x,y} = getPos(e); ctxRef.current.globalCompositeOperation = tool==='eraser' ? 'destination-out' : 'source-over'; ctxRef.current.lineWidth = tool==='eraser' ? 24 : 3; ctxRef.current.lineTo(x,y); ctxRef.current.stroke(); };
+
+            return h('div', { className: 'flex flex-col gap-4 fade-in' }, [
+                h('div', { className: 'bg-white rounded-3xl border-2 border-dashed border-slate-300 relative overflow-hidden h-80' }, [
+                    h('canvas', { ref: canvasRef, className: 'w-full h-full canvas-container', onMouseDown: start, onMouseMove: draw, onMouseUp: ()=>setIsDrawing(false), onTouchStart: start, onTouchMove: draw, onTouchEnd: ()=>setIsDrawing(false) }),
+                    h('div', { className: 'absolute top-4 left-4 flex flex-col gap-2' }, [
+                        h('button', { onClick: ()=>setTool('pencil'), className: `p-3 rounded-xl border-2 ${tool==='pencil' ? 'bg-indigo-600 text-white' : 'bg-white text-slate-500'}` }, h(SvgIcon, { name: 'pencil' })),
+                        h('button', { onClick: ()=>setTool('eraser'), className: `p-3 rounded-xl border-2 ${tool==='eraser' ? 'bg-indigo-600 text-white' : 'bg-white text-slate-500'}` }, h(SvgIcon, { name: 'eraser' }))
+                    ])
+                ]),
+                h('button', { onClick: ()=>onDone(canvasRef.current.toDataURL()), className: 'w-full bg-indigo-600 text-white font-black py-4 rounded-2xl shadow-lg' }, 'DONE DRAWING')
+            ]);
+        };
+
+        const TypingSection = ({ level, onNext }) => {
+            const [input, setInput] = useState('');
+            const [mistakes, setMistakes] = useState(0);
+            const [shaking, setShaking] = useState(false);
+            const [success, setSuccess] = useState(false);
+
+            const validate = (e) => {
+                e.preventDefault();
+                if (input.trim() === level.sentence) { setSuccess(true); setTimeout(onNext, 1200); }
+                else { setMistakes(m=>m+1); setShaking(true); setTimeout(()=>setShaking(false), 500); }
+            };
+
+            return h('div', { className: 'space-y-4 fade-in' }, [
+                h('div', { className: 'bg-white p-4 rounded-2xl border shadow-sm' }, h('h3', { className: 'font-bold' }, `"${level.english}"`)),
+                h('form', { onSubmit: validate, className: 'relative' }, [
+                    mistakes >= 3 && h('div', { className: 'ghost-text chinese-text opacity-30' }, level.sentence),
+                    h('input', { type: 'text', value: input, onChange: e=>setInput(e.target.value), className: `w-full p-4 text-xl chinese-text rounded-2xl border-4 outline-none ${shaking ? 'animate-shake border-red-500' : success ? 'border-green-500' : 'border-slate-200 bg-white'}`, placeholder: "Type Chinese...", autoFocus: true }),
+                    h('button', { type: 'submit', className: 'mt-3 w-full bg-slate-900 text-white font-black py-3 rounded-xl' }, 'SUBMIT')
+                ]),
+                mistakes >= 1 && h('div', { className: 'bg-red-50 p-3 rounded-xl border' }, h('div', { className: 'flex gap-1 text-lg' }, input.split('').map((c,i)=>h('span', { key: i, className: c===level.sentence[i] ? 'text-green-600' : 'text-red-600 underline' }, c)))),
+                mistakes >= 2 && h('div', { className: 'bg-indigo-50 p-3 rounded-xl border' }, h('p', { className: 'text-indigo-900 text-sm font-bold' }, level.pinyin)),
+                success && h('div', { className: 'fixed inset-0 flex items-center justify-center bg-white/70 backdrop-blur-md z-50' }, h('div', { className: 'bg-white p-8 rounded-3xl shadow-2xl border fade-in' }, h('h2', { className: 'text-2xl font-black chinese-text' }, level.sentence)))
+            ]);
+        };
+
+        const App = () => {
+            const [levelIdx, setLevelIdx] = useState(0);
+            const [mode, setMode] = useState('INTRO');
+            const [drawing, setDrawing] = useState(null);
+            const cur = LEVELS[levelIdx];
+
+            if (mode==='INTRO') return h('div', { className: 'min-h-screen flex items-center justify-center p-6 bg-slate-50' }, 
+                h('div', { className: 'max-w-md w-full bg-white rounded-3xl shadow-xl p-8 text-center space-y-6 border' }, [
+                    h('div', { className: 'w-16 h-16 bg-indigo-600 text-white rounded-2xl flex items-center justify-center mx-auto' }, h(SvgIcon, { name: 'pencil', size: 32 })),
+                    h('h1', { className: 'text-2xl font-black' }, 'The Exchange Student'),
+                    h('p', { className: 'text-slate-500 text-sm' }, 'Draw and type your way through 10 levels of Chinese learning.'),
+                    h('button', { onClick: ()=>setMode('DRAWING'), className: 'w-full bg-indigo-600 text-white font-black py-4 rounded-2xl' }, 'START')
+                ])
+            );
+
+            if (mode==='WIN') return h('div', { className: 'min-h-screen flex items-center justify-center p-6 bg-slate-50' }, 
+                h('div', { className: 'max-w-md w-full bg-white rounded-3xl shadow-xl p-10 text-center space-y-4 border' }, [
+                    h('div', { className: 'w-20 h-20 bg-yellow-400 text-white rounded-full flex items-center justify-center mx-auto' }, h(SvgIcon, { name: 'trophy', size: 40 })),
+                    h('h2', { className: 'text-2xl font-black' }, 'Great Job!'),
+                    h('button', { onClick: ()=>window.location.reload(), className: 'w-full bg-slate-900 text-white font-black py-4 rounded-xl' }, 'PLAY AGAIN')
+                ])
+            );
+
+            return h('div', { className: 'min-h-screen py-6 px-4 max-w-lg mx-auto space-y-4' }, [
+                h('div', { className: 'flex justify-between items-center bg-white px-4 py-2 rounded-xl border shadow-sm' }, [
+                    h('div', { className: 'text-slate-400 font-bold text-[10px]' }, `DAY ${levelIdx + 1} / 10`),
+                    h('div', { className: 'flex gap-1' }, LEVELS.map((_,i)=>h('div', { key: i, className: `h-1 rounded-full ${i<=levelIdx ? 'bg-indigo-500 w-3' : 'bg-slate-100 w-1.5'}` })))
+                ]),
+                h('div', { className: 'bg-indigo-600 p-5 rounded-3xl text-white shadow-lg' }, [
+                    h('h2', { className: 'font-bold text-sm mb-1' }, cur.story),
+                    h('div', { className: 'bg-white/10 px-3 py-1 rounded-lg text-[10px] font-bold' }, `DRAW: ${cur.drawPrompt}`)
+                ]),
+                mode==='DRAWING' ? h(DrawingCanvas, { currentLevel: levelIdx, onDone: img=>{setDrawing(img); setMode('TYPING');} }) :
+                h('div', { className: 'space-y-4' }, [
+                    h('div', { className: 'bg-white p-2 rounded-3xl border h-44 flex items-center justify-center' }, h('img', { src: drawing, className: 'max-h-full' })),
+                    h(TypingSection, { level: cur, onNext: ()=>levelIdx<LEVELS.length-1 ? (setLevelIdx(levelIdx+1), setMode('DRAWING')) : setMode('WIN') })
+                ])
+            ]);
+        };
+
+        ReactDOM.createRoot(document.getElementById('root')).render(h(App));
+    </script>
+<script type="module" src="/index.tsx"></script>
+</body>
+</html>
